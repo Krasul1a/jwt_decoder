@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JWT Decoder (offline, single file)</title>
+  <style>
+    :root{
+      --bg:#0f1226; --panel:#171a33; --muted:#9aa3b2; --text:#e9edf3; --accent:#7aa2ff; --ok:#3ecf8e; --warn:#ffd166; --err:#ff6b6b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    html,body{height:100%}
+    body{margin:0;background:radial-gradient(1200px 600px at 80% -10%, rgba(122,162,255,.12), transparent),linear-gradient(180deg, #101436 0%, #0f1226 100%);color:var(--text);font:15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial}
+    .container{max-width:1100px;margin:24px auto;padding:0 16px}
+    .header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+    h1{font-size:20px;margin:0;letter-spacing:.2px}
+    .badge{font-size:12px;padding:4px 8px;border:1px solid #2a2f55;border-radius:999px;color:var(--muted)}
+    .grid{display:grid;gap:14px;grid-template-columns:1fr}
+    @media (min-width: 980px){.grid{grid-template-columns: 1.2fr .8fr}}
+    .card{background:linear-gradient(180deg,#161a34,#11142b);border:1px solid #252a51;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .card h2{font-size:14px;margin:0 0 8px;color:#c7d2fe}
+    .card .content{padding:14px}
+    textarea, input[type="text"], input[type="search"], button{font:inherit}
+    textarea{width:100%;min-height:180px;resize:vertical;border-radius:12px;background:#0e1126;border:1px solid #262b56;color:var(--text);padding:12px;font-family:var(--mono)}
+    .hint{color:var(--muted);font-size:12px;margin-top:6px}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .btn{cursor:pointer;border:none;border-radius:12px;padding:10px 12px;background:#222752;color:#e6eaff;border:1px solid #2d3363}
+    .btn:hover{background:#2a3070}
+    .btn.secondary{background:#15193b;color:#cbd5ff}
+    .btn.warn{background:#4a2a00;border-color:#6b3a00;color:#ffd9a0}
+    .btn.ghost{background:transparent;border:1px dashed #2a2f55;color:#cbd5ff}
+    .pill{padding:4px 8px;border-radius:999px;border:1px solid #2a2f55;color:#cbd5ff;background:#14183a}
+    pre{margin:0;background:#0d1124;border:1px solid #222750;border-radius:12px;overflow:auto;padding:12px;max-height:360px}
+    code{font-family:var(--mono);font-size:13px}
+    .split{display:grid;grid-template-columns:1fr;gap:12px}
+    @media (min-width:720px){.split{grid-template-columns:1fr 1fr}}
+    .kvs{display:grid;grid-template-columns:max-content 1fr;gap:4px 10px;font-family:var(--mono);font-size:13px}
+    .kvs span.key{color:#a5b4fc}
+    .kvs span.val{color:#e2e8f0}
+    .footer{margin-top:18px;color:var(--muted);font-size:12px}
+    .error{color:var(--err)}
+    .success{color:var(--ok)}
+    .dim{color:var(--muted)}
+    .drop{border:1px dashed #2a2f55;border-radius:12px;padding:10px;text-align:center}
+    .drop.drag{background:#14183a}
+    .token-parts{display:flex;gap:6px;flex-wrap:wrap;word-break:break-all}
+    .part{padding:4px 6px;border-radius:6px;font-family:var(--mono);font-size:12px}
+    .part.h{background:rgba(122,162,255,.15);border:1px solid rgba(122,162,255,.35)}
+    .part.p{background:rgba(62,207,142,.12);border:1px solid rgba(62,207,142,.35)}
+    .part.s{background:rgba(255,107,107,.12);border:1px solid rgba(255,107,107,.35)}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>JWT Decoder</h1>
+      <span class="badge">Offline · Single HTML file</span>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="content">
+          <h2>Вставьте JWT токен</h2>
+          <div class="row" style="margin-bottom:8px">
+            <button id="pasteBtn" class="btn secondary" title="Вставить из буфера обмена">Вставить</button>
+            <button id="sampleBtn" class="btn ghost" title="Загрузить пример токена">Пример</button>
+            <span class="pill" id="status">ожидание ввода</span>
+          </div>
+          <textarea id="token" placeholder="eyJhbGciOi... . eyJzdWIiOi... . TJVA95OrM7..." spellcheck="false"></textarea>
+          <div class="hint">Поддерживается стандартный формат <code>header.payload.signature</code>. Декодирование не проверяет подпись. Ничего никуда не отправляется.</div>
+          <div class="row" style="margin-top:10px">
+            <button id="decodeBtn" class="btn">Декодировать</button>
+            <button id="clearBtn" class="btn secondary">Очистить</button>
+            <button id="copyPayloadBtn" class="btn">Скопировать payload</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="content">
+          <h2>Части токена</h2>
+          <div id="parts" class="token-parts dim">—</div>
+          <div class="footer">Подпись не проверяется (read‑only decode).</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="split" style="margin-top:14px">
+      <div class="card">
+        <div class="content">
+          <h2>Header (JSON)</h2>
+          <pre><code id="headerOut" class="dim">—</code></pre>
+        </div>
+      </div>
+      <div class="card">
+        <div class="content">
+          <h2>Payload (JSON)</h2>
+          <pre><code id="payloadOut" class="dim">—</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="content">
+        <h2>Ключевые поля</h2>
+        <div id="claims" class="kvs dim">—</div>
+      </div>
+    </div>
+
+    <div class="footer">Совет: поля времени (<code>iat</code>, <code>nbf</code>, <code>exp</code>) показаны как Unix‑время и в локальном времени.
+      Этот инструмент работает полностью в браузере, без сети.
+    </div>
+  </div>
+
+  <script>
+    // --- Helpers ---
+    const $ = sel => document.querySelector(sel);
+    function setStatus(text, cls){
+      const el = $('#status');
+      el.textContent = text;
+      el.style.borderColor = cls === 'ok' ? 'rgba(62,207,142,.6)' : cls === 'err' ? 'rgba(255,107,107,.7)' : '#2a2f55';
+      el.style.color = cls === 'ok' ? '#c8ffe4' : cls === 'err' ? '#ffd0d0' : '';
+      el.style.background = cls === 'ok' ? 'rgba(62,207,142,.15)' : cls === 'err' ? 'rgba(255,107,107,.12)' : '';
+    }
+
+    function b64urlToBase64(s){
+      s = s.replace(/-/g,'+').replace(/_/g,'/');
+      const pad = s.length % 4; if(pad) s += '='.repeat(4-pad);
+      return s;
+    }
+
+    function decodePart(b64url){
+      try{
+        const b64 = b64urlToBase64(b64url.trim());
+        const bin = atob(b64);
+        // Convert binary string to UTF‑8 string
+        const bytes = new Uint8Array(bin.length);
+        for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder('utf-8', {fatal:false}).decode(bytes);
+      }catch(e){
+        throw new Error('Некорректная Base64Url часть');
+      }
+    }
+
+    function prettyJSON(str){
+      try{ return JSON.stringify(JSON.parse(str), null, 2); }
+      catch(e){ return str; }
+    }
+
+    function fmtEpoch(ts){
+      if(typeof ts !== 'number') return '—';
+      try{
+        const d = new Date(ts * 1000);
+        return d.toLocaleString() + ` (unix: ${ts})`;
+      }catch{ return String(ts); }
+    }
+
+    function renderClaims(obj){
+      if(!obj || typeof obj !== 'object'){ $('#claims').innerHTML = '<span class="dim">—</span>'; return; }
+      const common = ['iss','sub','aud','exp','nbf','iat','jti','typ','azp','scope','email','name','preferred_username','roles'];
+      const keys = [...new Set([...common, ...Object.keys(obj)])];
+      let html = '';
+      keys.forEach(k=>{
+        if(!(k in obj)) return;
+        let v = obj[k];
+        if(['exp','nbf','iat'].includes(k) && typeof v === 'number'){
+          v = `<span class="dim">${v}</span> → ${fmtEpoch(obj[k])}`;
+        }else{
+          v = typeof v === 'object' ? `<code>${escapeHtml(JSON.stringify(v))}</code>` : escapeHtml(String(v));
+        }
+        html += `<span class="key">${escapeHtml(k)}</span><span class="val">${v}</span>`;
+      });
+      $('#claims').classList.remove('dim');
+      $('#claims').innerHTML = html || '<span class="dim">—</span>';
+    }
+
+    function escapeHtml(s){
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+    }
+
+    function splitToken(raw){
+      const t = raw.trim().replace(/^Bearer\s+/i, '');
+      const parts = t.split('.');
+      if(parts.length < 2) throw new Error('Ожидается минимум две части (header.payload)');
+      return parts;
+    }
+
+    function showParts(parts){
+      const [h,p,s] = parts;
+      const frag = document.createDocumentFragment();
+      const make = (txt, cls, label) => {
+        const span = document.createElement('span');
+        span.className = `part ${cls}`; span.title = label; span.textContent = txt || '—';
+        return span;
+      };
+      const wrap = document.createElement('div'); wrap.className = 'token-parts';
+      wrap.appendChild(make(h||'', 'h', 'header'));
+      wrap.appendChild(document.createTextNode('.'));
+      wrap.appendChild(make(p||'', 'p', 'payload'));
+      if(typeof s !== 'undefined'){
+        wrap.appendChild(document.createTextNode('.'));
+        wrap.appendChild(make(s||'', 's', 'signature'));
+      }
+      $('#parts').classList.remove('dim');
+      $('#parts').innerHTML = '';
+      $('#parts').appendChild(wrap);
+    }
+
+    function decode(){
+      const input = $('#token').value;
+      if(!input.trim()){ setStatus('пусто', 'err'); return; }
+      try{
+        const parts = splitToken(input);
+        showParts(parts);
+        const headerStr = decodePart(parts[0]);
+        const payloadStr = decodePart(parts[1]);
+        // Try parse JSON
+        const header = JSON.parse(headerStr);
+        const payload = JSON.parse(payloadStr);
+
+        $('#headerOut').textContent = prettyJSON(headerStr);
+        $('#payloadOut').textContent = prettyJSON(payloadStr);
+        $('#headerOut').classList.remove('dim');
+        $('#payloadOut').classList.remove('dim');
+
+        renderClaims(payload);
+        setStatus('декодировано', 'ok');
+      }catch(e){
+        $('#headerOut').textContent = '—';
+        $('#payloadOut').textContent = '—';
+        $('#claims').innerHTML = '<span class="dim">—</span>';
+        $('#parts').innerHTML = '<span class="dim">—</span>';
+        setStatus(e.message || 'ошибка декодирования', 'err');
+      }
+    }
+
+    // --- UI wiring ---
+    $('#decodeBtn').addEventListener('click', decode);
+    $('#clearBtn').addEventListener('click', ()=>{
+      $('#token').value='';
+      $('#headerOut').textContent='—';
+      $('#payloadOut').textContent='—';
+      $('#claims').innerHTML='<span class="dim">—</span>';
+      $('#parts').innerHTML='<span class="dim">—</span>';
+      setStatus('очищено');
+    });
+    $('#copyPayloadBtn').addEventListener('click', async()=>{
+      const txt = $('#payloadOut').textContent;
+      try{ await navigator.clipboard.writeText(txt); setStatus('payload скопирован', 'ok'); }
+      catch{ setStatus('не удалось скопировать', 'err'); }
+    });
+
+    $('#pasteBtn').addEventListener('click', async()=>{
+      try{ const t = await navigator.clipboard.readText(); $('#token').value = t; setStatus('вставлено из буфера', 'ok'); }
+      catch{ setStatus('нет доступа к буферу', 'err'); }
+    });
+
+    // Drag & drop area on textarea
+    const ta = $('#token');
+    ta.addEventListener('dragover', e=>{ e.preventDefault(); ta.classList.add('drop','drag'); });
+    ta.addEventListener('dragleave', ()=> ta.classList.remove('drag'));
+    ta.addEventListener('drop', async e=>{
+      e.preventDefault(); ta.classList.remove('drag');
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if(file){
+        const text = await file.text();
+        ta.value = text.trim(); setStatus('загружено из файла', 'ok');
+        decode();
+      }
+    });
+
+    // Sample token (header+payload only, no signature) for demo
+    $('#sampleBtn').addEventListener('click', ()=>{
+      const sampleHeader = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      const now = Math.floor(Date.now()/1000);
+      const samplePayload = btoa(JSON.stringify({ sub:'1234567890', name:'John Doe', admin:true, iat:now, exp:now+3600 })).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+      const tok = `${sampleHeader}.${samplePayload}.signature-demo`;
+      $('#token').value = tok; decode();
+    });
+
+    // Decode on Ctrl+Enter
+    document.addEventListener('keydown', e=>{
+      if((e.ctrlKey || e.metaKey) && e.key === 'Enter') decode();
+    });
+  </script>
+</body>
+</html>
